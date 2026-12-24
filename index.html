@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cây Thông 3D & Thiệp Lời Chúc</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #17354b, #060d14);
+      color: #f8fafc;
+    }
+    #scene { width: 100vw; height: 100vh; display: block; cursor: grab; }
+    #scene:active { cursor: grabbing; }
+
+    .hud {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      pointer-events: none;
+    }
+    .badge, .btn {
+      pointer-events: auto;
+      background: rgba(15, 23, 42, .72);
+      border: 1px solid rgba(255,255,255,.18);
+      color: #fff; border-radius: 10px; padding: 9px 13px;
+      backdrop-filter: blur(8px); font-size: 13px;
+    }
+    .btn { cursor: pointer; font-weight: 600; }
+    .btn:hover { background: rgba(30, 41, 59, .95); }
+
+    .modal {
+      position: fixed; inset: 0; display: none; place-items: center;
+      background: rgba(0,0,0,.55); padding: 16px; z-index: 20;
+    }
+    .modal.open { display: grid; }
+    .card {
+      width: min(520px, 100%);
+      background: #0f172a; border: 1px solid rgba(255,255,255,.18);
+      border-radius: 16px; padding: 20px; display: grid; gap: 12px;
+    }
+    .card h2, .card h3 { margin: 0; color: #fde047; }
+    input, textarea {
+      width: 100%; border-radius: 10px; border: 1px solid rgba(255,255,255,.2);
+      background: #020617; color: #fff; padding: 10px 12px; font: inherit;
+    }
+    textarea { min-height: 92px; resize: vertical; }
+    .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+    .letter-item {
+      border: 1px solid rgba(255,255,255,.14); border-radius: 12px;
+      padding: 10px 12px; display: grid; gap: 6px; background: rgba(255,255,255,.03);
+    }
+    .letters-list { max-height: 240px; overflow: auto; display: grid; gap: 8px; }
+    .small { font-size: 12px; opacity: .8; }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div class="hud">
+    <div class="badge">🎄 Kéo để xoay 360° • Cuộn để zoom • Bấm lá thư để đọc</div>
+    <div style="display:flex; gap:8px;">
+      <button class="btn" id="btn-edit">✏️ Sửa / Lưu lên GitHub</button>
+    </div>
+  </div>
+
+  <!-- Modal đọc thiệp -->
+  <div class="modal" id="read-modal">
+    <div class="card">
+      <h2 id="r-to"></h2>
+      <div id="r-title" style="font-weight:700; color:#fda4af;"></div>
+      <p id="r-msg" style="margin:0; line-height:1.65; white-space:pre-wrap;"></p>
+      <div class="row">
+        <button class="btn" id="r-close">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal chỉnh sửa & commit thẳng lên GitHub -->
+  <div class="modal" id="edit-modal">
+    <div class="card">
+      <h3>Chỉnh sửa danh sách thiệp</h3>
+      <div class="letters-list" id="editor-list"></div>
+
+      <div style="display:grid; gap:8px; border-top:1px solid rgba(255,255,255,.12); padding-top:10px;">
+        <input id="n-to" placeholder="Người nhận (vd: Mẹ, Bạn thân...)" />
+        <input id="n-title" placeholder="Tiêu đề thiệp" />
+        <textarea id="n-msg" placeholder="Nội dung lời chúc..."></textarea>
+        <div class="row">
+          <button class="btn" id="btn-add">+ Thêm thiệp</button>
+          <button class="btn" id="btn-export">Tải messages.json</button>
+        </div>
+      </div>
+
+      <div style="display:grid; gap:8px; border-top:1px solid rgba(255,255,255,.12); padding-top:10px;">
+        <div class="small">Lưu trực tiếp lên GitHub (lưu tạm trong session trình duyệt, không ghi vào code):</div>
+        <input id="gh-owner" placeholder="GitHub username (vd: ten-cua-ban)" />
+        <input id="gh-repo" placeholder="Tên repo (vd: xmas-tree)" />
+        <input id="gh-token" type="password" placeholder="Fine-grained PAT (quyền Contents: Read & write)" />
+        <div class="row">
+          <button class="btn" id="btn-save-gh">☁️ Commit messages.json</button>
+          <button class="btn" id="e-close">Đóng</button>
+        </div>
+        <div class="small" id="gh-status"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+
+    const canvas = document.getElementById('scene');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+    camera.position.set(0, 2.2, 9.5);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    const dirLight = new THREE.DirectionalLight(0xfff3d1, 1.4);
+    dirLight.position.set(5, 10, 7);
+    scene.add(dirLight);
+
+    // Cây thông 3D
+    const treeGroup = new THREE.Group();
+    scene.add(treeGroup);
+
+    const trunk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.6, 1.5, 12),
+      new THREE.MeshStandardMaterial({ color: 0x5c3721 })
+    );
+    trunk.position.y = -2.6;
+    treeGroup.add(trunk);
+
+    const tiers = [
+      { r: 2.8, h: 2.6, y: -1.1, c: 0x0f5132 },
+      { r: 2.2, h: 2.3, y: 0.5,  c: 0x146c43 },
+      { r: 1.55, h: 2.0, y: 1.9, c: 0x198754 },
+      { r: 0.95, h: 1.5, y: 3.1, c: 0x209b63 }
+    ];
+    tiers.forEach(t => {
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(t.r, t.h, 24),
+        new THREE.MeshStandardMaterial({ color: t.c, roughness: 0.7 })
+      );
+      cone.position.y = t.y;
+      treeGroup.add(cone);
+    });
+
+    // Ngôi sao đỉnh cây
+    const star = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.55, 0),
+      new THREE.MeshBasicMaterial({ color: 0xfde047 })
+    );
+    star.position.y = 4.25;
+    treeGroup.add(star);
+
+    // Tuyết rơi nhẹ
+    const snowCount = 500;
+    const snowPos = new Float32Array(snowCount * 3);
+    for (let i = 0; i < snowCount; i++) {
+      snowPos[i * 3] = (Math.random() - 0.5) * 20;
+      snowPos[i * 3 + 1] = Math.random() * 14 - 4;
+      snowPos[i * 3 + 2] = (Math.random() - 0.5) * 20;
+    }
+    const snowGeo = new THREE.BufferGeometry();
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+    const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.12 }));
+    scene.add(snow);
+
+    // Nhóm các lá thư treo quanh cây
+    const lettersGroup = new THREE.Group();
+    treeGroup.add(lettersGroup);
+    let letterMeshes = [];
+    let messages = [];
+
+    function makeLetterTexture(item) {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 320;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fffbeb';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(12, 12, c.width - 24, c.height - 24);
+
+      ctx.fillStyle = '#991b1b';
+      ctx.font = 'bold 34px system-ui';
+      ctx.fillText('💌 Gửi: ' + item.to, 36, 84);
+
+      ctx.fillStyle = '#1e293b';
+      ctx.font = 'bold 28px system-ui';
+      ctx.fillText(item.title, 36, 136);
+
+      ctx.font = '24px system-ui';
+      ctx.fillText('Bấm để mở thư...', 36, 255);
+      return new THREE.CanvasTexture(c);
+    }
+
+    function rebuildLetters() {
+      letterMeshes.forEach(m => lettersGroup.remove(m));
+      letterMeshes = [];
+
+      const count = messages.length;
+      messages.forEach((item, i) => {
+        const angle = (i / Math.max(count, 1)) * Math.PI * 2;
+        const y = -1.4 + (i % 4) * 1.15;
+        const radius = 2.65 - (i % 4) * 0.32;
+
+        const tex = makeLetterTexture(item);
+        const mat = new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide });
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 0.92), mat);
+
+        mesh.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+        // Hướng mặt thư ra ngoài theo bán kính -> phải xoay cây mới thấy hết mặt trước
+        mesh.lookAt(mesh.position.x * 2, mesh.position.y, mesh.position.z * 2);
+        mesh.userData = { item };
+
+        lettersGroup.add(mesh);
+        letterMeshes.push(mesh);
+      });
+    }
+
+    async function loadMessages() {
+      try {
+        const res = await fetch('./messages.json?t=' + Date.now());
+        if (!res.ok) throw new Error();
+        messages = await res.json();
+      } catch {
+        messages = [
+          { id: '1', to: 'Mẹ', title: 'Giáng sinh vui vẻ', message: 'Chúc mẹ luôn mạnh khỏe!' }
+        ];
+      }
+      rebuildLetters();
+    }
+
+    // Xoay cây thông bằng kéo chuột/cảm ứng
+    let dragging = false, prevX = 0, prevY = 0, velY = 0.003;
+    let moved = false;
+
+    canvas.addEventListener('pointerdown', e => {
+      dragging = true; moved = false;
+      prevX = e.clientX; prevY = e.clientY;
+    });
+    addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const dx = e.clientX - prevX;
+      const dy = e.clientY - prevY;
+      if (Math.hypot(dx, dy) > 4) moved = true;
+      treeGroup.rotation.y += dx * 0.008;
+      camera.position.y = THREE.MathUtils.clamp(camera.position.y - dy * 0.015, -1.5, 6.5);
+      velY = dx * 0.0015;
+      prevX = e.clientX; prevY = e.clientY;
+    });
+    addEventListener('pointerup', () => dragging = false);
+
+    canvas.addEventListener('wheel', e => {
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z + e.deltaY * 0.006, 5, 16);
+    }, { passive: true });
+
+    // Raycast bấm vào lá thư
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const readModal = document.getElementById('read-modal');
+
+    canvas.addEventListener('click', e => {
+      if (moved) return;
+      pointer.x = (e.clientX / innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(letterMeshes);
+      if (hits.length) {
+        const item = hits[0].object.userData.item;
+        document.getElementById('r-to').textContent = '💌 Gửi ' + item.to;
+        document.getElementById('r-title').textContent = item.title;
+        document.getElementById('r-msg').textContent = item.message;
+        readModal.classList.add('open');
+      }
+    });
+    document.getElementById('r-close').onclick = () => readModal.classList.remove('open');
+
+    // Editor & GitHub Commit
+    const editModal = document.getElementById('edit-modal');
+    const editorList = document.getElementById('editor-list');
+
+    function renderEditor() {
+      editorList.innerHTML = '';
+      messages.forEach((m, idx) => {
+        const box = document.createElement('div');
+        box.className = 'letter-item';
+        box.innerHTML = `
+          <input data-k="to" data-i="${idx}" value="${m.to.replace(/"/g, '&quot;')}" placeholder="Người nhận" />
+          <input data-k="title" data-i="${idx}" value="${m.title.replace(/"/g, '&quot;')}" placeholder="Tiêu đề" />
+          <textarea data-k="message" data-i="${idx}" placeholder="Lời chúc">${m.message}</textarea>
+          <div class="row"><button class="btn" data-del="${idx}">Xóa</button></div>
+        `;
+        editorList.appendChild(box);
+      });
+    }
+
+    editorList.addEventListener('input', e => {
+      const i = e.target.dataset.i, k = e.target.dataset.k;
+      if (i !== undefined && k) {
+        messages[i][k] = e.target.value;
+        rebuildLetters();
+      }
+    });
+    editorList.addEventListener('click', e => {
+      const del = e.target.dataset.del;
+      if (del !== undefined) {
+        messages.splice(Number(del), 1);
+        renderEditor();
+        rebuildLetters();
+      }
+    });
+
+    document.getElementById('btn-edit').onclick = () => {
+      renderEditor();
+      editModal.classList.add('open');
+    };
+    document.getElementById('e-close').onclick = () => editModal.classList.remove('open');
+
+    document.getElementById('btn-add').onclick = () => {
+      const to = document.getElementById('n-to').value.trim();
+      const title = document.getElementById('n-title').value.trim() || 'Giáng sinh vui vẻ';
+      const message = document.getElementById('n-msg').value.trim();
+      if (!to || !message) return;
+      messages.push({ id: String(Date.now()), to, title, message });
+      document.getElementById('n-to').value = '';
+      document.getElementById('n-title').value = '';
+      document.getElementById('n-msg').value = '';
+      renderEditor();
+      rebuildLetters();
+    };
+
+    document.getElementById('btn-export').onclick = () => {
+      const blob = new Blob([JSON.stringify(messages, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'messages.json';
+      a.click();
+    };
+
+    document.getElementById('btn-save-gh').onclick = async () => {
+      const owner = document.getElementById('gh-owner').value.trim();
+      const repo = document.getElementById('gh-repo').value.trim();
+      const token = document.getElementById('gh-token').value.trim();
+      const status = document.getElementById('gh-status');
+      if (!owner || !repo || !token) {
+        status.textContent = 'Nhập đủ username, repo và token.';
+        return;
+      }
+      status.textContent = 'Đang lưu lên GitHub...';
+      const api = `https://api.github.com/repos/${owner}/${repo}/contents/messages.json`;
+      const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' };
+
+      const getRes = await fetch(api, { headers });
+      const sha = getRes.ok ? (await getRes.json()).sha : undefined;
+      const content = btoa(unescape(encodeURIComponent(JSON.stringify(messages, null, 2))));
+
+      const putRes = await fetch(api, {
+        method: 'PUT',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'Update Christmas letters', content, sha })
+      });
+      status.textContent = putRes.ok
+        ? 'Đã commit! Đợi ~30–60s để GitHub Pages cập nhật cho mọi người.'
+        : 'Lỗi commit (kiểm tra quyền Contents: Read & write của token).';
+    };
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (!dragging) treeGroup.rotation.y += velY;
+      star.rotation.y += 0.015;
+
+      const arr = snowGeo.attributes.position.array;
+      for (let i = 1; i < arr.length; i += 3) {
+        arr[i] -= 0.025;
+        if (arr[i] < -4) arr[i] = 10;
+      }
+      snowGeo.attributes.position.needsUpdate = true;
+
+      renderer.render(scene, camera);
+    }
+
+    loadMessages();
+    animate();
+  </script>
+</body>
+</html>

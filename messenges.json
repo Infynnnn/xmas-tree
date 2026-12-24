@@ -1,0 +1,20 @@
+[
+  {
+    "id": "letter-1",
+    "to": "Mẹ",
+    "title": "Giáng sinh an lành",
+    "message": "Chúc mẹ luôn mạnh khỏe, ngủ ngon và bớt vất vả."
+  },
+  {
+    "id": "letter-2",
+    "to": "Anh trai",
+    "title": "Vững vàng nhé",
+    "message": "Chúc anh công việc thuận lợi, Giáng sinh ấm áp."
+  },
+  {
+    "id": "letter-3",
+    "to": "Người bạn",
+    "title": "Merry Christmas",
+    "message": "Chúc bạn năm mới nhiều niềm vui và thành công."
+  }
+]
