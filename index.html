@@ -118,16 +118,27 @@
   <script type="module">
     import * as THREE from 'three';
 
+    const DEFAULT_MESSAGES = [
+      { id: '1', to: 'em pe', title: 'Giáng sinh vui vẻ', message: 'chuc em lun mạnh phẻ❤️' },
+      { id: '1798103830308', to: 'em iu', title: 'me gi chít mớt', message: 'chuc em pe ngài càn họt rổi📖' },
+      { id: '1798103894460', to: 'em', title: 'háp pi chít mớt', message: 'chuc em pe ngài càn xin đệp😺' },
+      { id: '1798103979220', to: 'em iuu❤️❤️', title: 'merii niu yia', message: 'nam mớ bìn an😍' },
+      { id: '1798104146644', to: 'em pe😍', title: 'hép pi me ri chít mợt', message: 'trúc em ngài càn phẻ phắn xin xắn💪🌹🌹' },
+      { id: '1798104239595', to: 'em Ngọt cute', title: 'háp pi háp pi', message: 'trúc em có thở i ngủ xóm hăm hức tớ hai ba dờ nua😏🤓🤓' },
+      { id: '1798104314659', to: 'em pe Ngot', title: 'me ri niu yia', message: 'trúc em ngài càn hìn hạu dui dẻ hăm chử tui nua🥶🤪' }
+    ];
+
     const canvas = document.getElementById('scene');
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(innerWidth, innerHeight);
 
     const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x0b1d2b, 0.032);
     const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
     camera.position.set(0, 2.2, 9.5);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.85));
     const dirLight = new THREE.DirectionalLight(0xfff3d1, 1.4);
     dirLight.position.set(5, 10, 7);
     scene.add(dirLight);
@@ -166,24 +177,59 @@
     star.position.y = 4.25;
     treeGroup.add(star);
 
-    // Tuyết rơi nhẹ
-    const snowCount = 500;
-    const snowPos = new Float32Array(snowCount * 3);
-    for (let i = 0; i < snowCount; i++) {
-      snowPos[i * 3] = (Math.random() - 0.5) * 20;
-      snowPos[i * 3 + 1] = Math.random() * 14 - 4;
-      snowPos[i * 3 + 2] = (Math.random() - 0.5) * 20;
+    // Tuyết rơi mềm, có đung đưa nhẹ
+    function makeSnowTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.45, 'rgba(255,255,255,0.85)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      return new THREE.CanvasTexture(c);
     }
+
+    const snowCount = 900;
+    const snowPos = new Float32Array(snowCount * 3);
+    const snowBaseX = new Float32Array(snowCount);
+    const snowSpeed = new Float32Array(snowCount);
+    const snowPhase = new Float32Array(snowCount);
+
+    for (let i = 0; i < snowCount; i++) {
+      const x = (Math.random() - 0.5) * 24;
+      const y = Math.random() * 16 - 4;
+      const z = (Math.random() - 0.5) * 24;
+      snowPos[i * 3] = x;
+      snowPos[i * 3 + 1] = y;
+      snowPos[i * 3 + 2] = z;
+      snowBaseX[i] = x;
+      snowSpeed[i] = 0.014 + Math.random() * 0.024;
+      snowPhase[i] = Math.random() * Math.PI * 2;
+    }
+
     const snowGeo = new THREE.BufferGeometry();
     snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-    const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.12 }));
+    const snow = new THREE.Points(
+      snowGeo,
+      new THREE.PointsMaterial({
+        map: makeSnowTexture(),
+        color: 0xffffff,
+        size: 0.26,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false
+      })
+    );
     scene.add(snow);
 
     // Nhóm các lá thư treo quanh cây
     const lettersGroup = new THREE.Group();
     treeGroup.add(lettersGroup);
     let letterMeshes = [];
-    let messages = [];
+    let messages = DEFAULT_MESSAGES.map(x => ({ ...x }));
 
     function makeLetterTexture(item) {
       const c = document.createElement('canvas');
@@ -223,7 +269,6 @@
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 0.92), mat);
 
         mesh.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
-        // Hướng mặt thư ra ngoài theo bán kính -> phải xoay cây mới thấy hết mặt trước
         mesh.lookAt(mesh.position.x * 2, mesh.position.y, mesh.position.z * 2);
         mesh.userData = { item };
 
@@ -236,11 +281,10 @@
       try {
         const res = await fetch('./messages.json?t=' + Date.now());
         if (!res.ok) throw new Error();
-        messages = await res.json();
+        const data = await res.json();
+        if (Array.isArray(data) && data.length) messages = data;
       } catch {
-        messages = [
-          { id: '1', to: 'Mẹ', title: 'Giáng sinh vui vẻ', message: 'Chúc mẹ luôn mạnh khỏe!' }
-        ];
+        messages = DEFAULT_MESSAGES.map(x => ({ ...x }));
       }
       rebuildLetters();
     }
@@ -385,15 +429,22 @@
       renderer.setSize(innerWidth, innerHeight);
     });
 
+    let t = 0;
     function animate() {
       requestAnimationFrame(animate);
+      t += 0.015;
       if (!dragging) treeGroup.rotation.y += velY;
       star.rotation.y += 0.015;
 
       const arr = snowGeo.attributes.position.array;
-      for (let i = 1; i < arr.length; i += 3) {
-        arr[i] -= 0.025;
-        if (arr[i] < -4) arr[i] = 10;
+      for (let i = 0; i < snowCount; i++) {
+        const idx = i * 3;
+        arr[idx + 1] -= snowSpeed[i];
+        arr[idx] = snowBaseX[i] + Math.sin(t + snowPhase[i]) * 0.45;
+        if (arr[idx + 1] < -4) {
+          arr[idx + 1] = 12;
+          snowBaseX[i] = (Math.random() - 0.5) * 24;
+        }
       }
       snowGeo.attributes.position.needsUpdate = true;
 
@@ -405,3 +456,4 @@
   </script>
 </body>
 </html>
+
